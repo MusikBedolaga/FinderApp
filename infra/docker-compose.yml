@@ -1,0 +1,450 @@
+# Finder — единая сеть, ZooKeeper + Kafka (топики создаёт init).
+# Альтернатива без Zookeeper: KRaft (см. документацию Apache Kafka / bitnami/kafka KAFKA_ENABLE_KRAFT).
+#
+# Запуск из каталога infra:  docker compose up -d --build
+# ML слушает 8000 (хост:8000), gateway — 8080, UI — 3000.
+
+name: finder
+
+networks:
+  finder-net:
+    name: finder-net
+    driver: bridge
+
+volumes:
+  pg_data: {}
+  mongo_data: {}
+  redis_data: {}
+  zookeeper_data: {}
+  kafka_data: {}
+
+# Общие переменные (можно переопределить через .env)
+x-finder-jwt: &finder_jwt
+  FINDER_JWT_SECRET: ${FINDER_JWT_SECRET:-finderdockerjtmustbe32bytesatleastlong1234567}
+
+x-postgres-env: &postgres_env
+  POSTGRES_USER: ${POSTGRES_USER:-finder}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-finder}
+
+# JWT + Kafka (match, chat, notification)
+x-jwt-kafka: &jwt_kafka
+  FINDER_JWT_SECRET: ${FINDER_JWT_SECRET:-finderdockerjtmustbe32bytesatleastlong1234567}
+  KAFKA_BOOTSTRAP: kafka:29092
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
+services:
+  # --- PostgreSQL: authdb, matchdb, notifdb (init-postgres.sh) ---
+  postgres:
+    image: postgres:16-alpine
+    container_name: finder-postgres
+    environment:
+      <<: *postgres_env
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./init-postgres.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-finder} -d postgres" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - finder-net
+    restart: unless-stopped
+
+  # --- MongoDB: profile + chat коллекции в БД finder ---
+  mongo:
+    image: mongo:7
+    container_name: finder-mongo
+    ports:
+      - "${MONGO_PORT:-27017}:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: [ "CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - finder-net
+    restart: unless-stopped
+
+  # --- Redis: refresh-токены (auth), кэш (gateway rate limit) ---
+  redis:
+    image: redis:7-alpine
+    container_name: finder-redis
+    command: [ "redis-server", "--appendonly", "yes" ]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - finder-net
+    restart: unless-stopped
+
+  # --- ZooKeeper (требуется Confluent cp-kafka 7.5) ---
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: finder-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+      ZOOKEEPER_LOG4J_ROOT_LOGLEVEL: WARN
+    ports:
+      - "${ZOOKEEPER_PORT:-2181}:2181"
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+    networks:
+      - finder-net
+    restart: unless-stopped
+
+  # --- Kafka: внутренняя реплика PLAINTEXT://kafka:29092 ---
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: finder-kafka
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG4J_LOGGERS: "kafka=WARN,state=WARN"
+    ports:
+      - "${KAFKA_HOST_PORT:-9092}:9092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: [ "CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:29092" ]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+    depends_on:
+      zookeeper:
+        condition: service_started
+    networks:
+      - finder-net
+    restart: unless-stopped
+
+  # --- Явное создание топиков событий Finder (match, сообщения) ---
+  finder-kafka-topics:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: finder-kafka-topics
+    environment:
+      KAFKA_BOOTSTRAP: kafka:29092
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    entrypoint: [ "/bin/bash", "-c" ]
+    command:
+      - |
+        set -e
+        echo "Создаём топики Finder (bootstrap: kafka:29092)…"
+        kafka-topics --create --if-not-exists --bootstrap-server kafka:29092 \
+          --topic finder.match.created --replication-factor 1 --partitions 3
+        kafka-topics --create --if-not-exists --bootstrap-server kafka:29092 \
+          --topic finder.swipe.created --replication-factor 1 --partitions 3
+        kafka-topics --create --if-not-exists --bootstrap-server kafka:29092 \
+          --topic finder.message.new --replication-factor 1 --partitions 3
+        kafka-topics --create --if-not-exists --bootstrap-server kafka:29092 \
+          --topic finder.message.created --replication-factor 1 --partitions 3
+        kafka-topics --create --if-not-exists --bootstrap-server kafka:29092 \
+          --topic finder.message.blocked --replication-factor 1 --partitions 3
+        kafka-topics --create --if-not-exists --bootstrap-server kafka:29092 \
+          --topic user.registered --replication-factor 1 --partitions 3
+        kafka-topics --create --if-not-exists --bootstrap-server kafka:29092 \
+          --topic profile.updated --replication-factor 1 --partitions 3
+        kafka-topics --list --bootstrap-server kafka:29092
+        echo "Готово."
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - finder-net
+    restart: "no"
+
+  # --- ML: порт 8000 (и в сети ml-service:8000) ---
+  ml-service:
+    build:
+      context: ..
+      dockerfile: ml-service/Dockerfile
+    image: finder-ml-service:local
+    container_name: finder-ml
+    environment:
+      PORT: "8000"
+      TOXIC_THRESHOLD: ${TOXIC_THRESHOLD:-0.65}
+      # Меньше строк — быстрее первый старт; полный датасет: задать TRAIN_MAX_ROWS=20000
+      TRAIN_MAX_ROWS: ${TRAIN_MAX_ROWS:-10000}
+      MODEL_PATH: /app/models/toxic_model.joblib
+      LABELED_CSV: /app/data/labeled.csv
+    ports:
+      - "${ML_PORT:-8000}:8000"
+    volumes:
+      - ../ml-service/models:/app/models
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3); sys.exit(0 if r.getcode()==200 else 1)\"",
+        ]
+      interval: 15s
+      timeout: 10s
+      retries: 30
+      start_period: 600s
+    networks:
+      - finder-net
+    restart: unless-stopped
+
+  auth-service:
+    build:
+      context: ..
+      dockerfile: backend/auth-service/Dockerfile
+    image: finder-auth-service:local
+    container_name: finder-auth
+    environment:
+      <<: [*finder_jwt, *postgres_env]
+      SPRING_PROFILES_ACTIVE: docker
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      KAFKA_BOOTSTRAP: kafka:29092
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      FINDER_BOOTSTRAP_ADMIN_EMAIL: ${FINDER_BOOTSTRAP_ADMIN_EMAIL:-admin@finder.local}
+      FINDER_BOOTSTRAP_ADMIN_PASSWORD: ${FINDER_BOOTSTRAP_ADMIN_PASSWORD:-Admin123!}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      finder-kafka-topics:
+        condition: service_completed_successfully
+    ports:
+      - "8081:8081"
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:8081/actuator/health | grep -q UP" ]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 90s
+    networks:
+      - finder-net
+    restart: unless-stopped
+
+  profile-service:
+    build:
+      context: ..
+      dockerfile: backend/profile-service/Dockerfile
+    image: finder-profile-service:local
+    container_name: finder-profile
+    environment:
+      <<: *jwt_kafka
+      SPRING_PROFILES_ACTIVE: docker
+      MONGO_HOST: mongo
+      MONGO_PORT: "27017"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      finder-kafka-topics:
+        condition: service_completed_successfully
+    ports:
+      - "8082:8082"
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:8082/actuator/health | grep -q UP" ]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
+    networks:
+      - finder-net
+    restart: unless-stopped
+
+  match-service:
+    build:
+      context: ..
+      dockerfile: backend/match-service/Dockerfile
+    image: finder-match-service:local
+    container_name: finder-match
+    environment:
+      <<: *jwt_kafka
+      SPRING_PROFILES_ACTIVE: docker
+      DB_HOST: postgres
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      PROFILE_SERVICE_BASE: http://profile-service:8082
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      finder-kafka-topics:
+        condition: service_completed_successfully
+    ports:
+      - "8083:8083"
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:8083/actuator/health | grep -q UP" ]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 90s
+    networks:
+      - finder-net
+    restart: unless-stopped
+
+  chat-service:
+    build:
+      context: ..
+      dockerfile: backend/chat-service/Dockerfile
+    image: finder-chat-service:local
+    container_name: finder-chat
+    environment:
+      <<: *jwt_kafka
+      SPRING_PROFILES_ACTIVE: docker
+      MONGO_HOST: mongo
+      ML_SERVICE_BASE: http://ml-service:8000
+    depends_on:
+      mongo:
+        condition: service_healthy
+      finder-kafka-topics:
+        condition: service_completed_successfully
+      ml-service:
+        condition: service_healthy
+    ports:
+      - "8084:8084"
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:8084/actuator/health | grep -q UP" ]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 120s
+    networks:
+      - finder-net
+    restart: unless-stopped
+
+  notification-service:
+    build:
+      context: ..
+      dockerfile: backend/notification-service/Dockerfile
+    image: finder-notification-service:local
+    container_name: finder-notification
+    environment:
+      <<: *jwt_kafka
+      SPRING_PROFILES_ACTIVE: docker
+      DB_HOST: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+      finder-kafka-topics:
+        condition: service_completed_successfully
+    ports:
+      - "8085:8085"
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:8085/actuator/health | grep -q UP" ]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 90s
+    networks:
+      - finder-net
+    restart: unless-stopped
+
+  admin-service:
+    build:
+      context: ..
+      dockerfile: backend/admin-service/Dockerfile
+    image: finder-admin-service:local
+    container_name: finder-admin
+    environment:
+      <<: *finder_jwt
+      SPRING_PROFILES_ACTIVE: docker
+      DB_HOST: postgres
+      KAFKA_BOOTSTRAP: kafka:29092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      finder-kafka-topics:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8086:8086"
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:8086/actuator/health | grep -q UP" ]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 90s
+    networks:
+      - finder-net
+    restart: unless-stopped
+
+  api-gateway:
+    build:
+      context: ..
+      dockerfile: backend/api-gateway/Dockerfile
+    image: finder-api-gateway:local
+    container_name: finder-api-gateway
+    environment:
+      <<: *finder_jwt
+      SPRING_PROFILES_ACTIVE: docker
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    depends_on:
+      redis:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      profile-service:
+        condition: service_healthy
+      match-service:
+        condition: service_healthy
+      chat-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+      admin-service:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health | grep -q UP" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    networks:
+      - finder-net
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        VITE_API_BASE: ${VITE_API_BASE:-/api}
+    image: finder-frontend:local
+    container_name: finder-frontend
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    ports:
+      - "3000:80"
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- --timeout=3 http://127.0.0.1/ 2>/dev/null | head -1 | grep -q ." ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - finder-net
+    restart: unless-stopped

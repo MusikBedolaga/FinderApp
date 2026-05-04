@@ -1,0 +1,110 @@
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+  cloud:
+    gateway:
+      default-filters:
+        - name: RequestRateLimiter
+          args:
+            redis-rate-limiter:
+              replenishRate: ${GATEWAY_RATE_REPLENISH:30}
+              burstCapacity: ${GATEWAY_RATE_BURST:60}
+            key-resolver: "#{@userKeyResolver}"
+      globalcors:
+        cors-configurations:
+          "[/**]":
+            allowed-origins:
+              - "http://localhost:3000"
+              - "http://127.0.0.1:3000"
+              - "http://localhost:5173"
+              - "http://127.0.0.1:5173"
+            allowed-methods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            allowed-headers: "*"
+            allow-credentials: true
+            max-age: 3600
+      routes:
+        - id: auth
+          uri: http://auth-service:8081
+          predicates:
+            - Path=/api/auth/**
+        - id: profile
+          uri: http://profile-service:8082
+          predicates:
+            - Path=/api/profiles/**
+        - id: match
+          uri: http://match-service:8083
+          predicates:
+            - Path=/api/matches/**
+        - id: chat
+          uri: http://chat-service:8084
+          predicates:
+            - Path=/api/chats/**
+        - id: notif
+          uri: http://notification-service:8085
+          predicates:
+            - Path=/api/notifications/**
+        - id: admin
+          uri: http://admin-service:8086
+          predicates:
+            - Path=/api/admin/**
+        - id: chat-ws
+          uri: ws://chat-service:8084
+          predicates:
+            - Path=/ws/**
+        - id: doc-auth
+          uri: http://auth-service:8081
+          predicates:
+            - Path=/gateway/docs/auth/**
+          filters:
+            - StripPrefix=3
+        - id: doc-profile
+          uri: http://profile-service:8082
+          predicates:
+            - Path=/gateway/docs/profile/**
+          filters:
+            - StripPrefix=3
+        - id: doc-match
+          uri: http://match-service:8083
+          predicates:
+            - Path=/gateway/docs/match/**
+          filters:
+            - StripPrefix=3
+        - id: doc-chat
+          uri: http://chat-service:8084
+          predicates:
+            - Path=/gateway/docs/chat/**
+          filters:
+            - StripPrefix=3
+        - id: doc-notif
+          uri: http://notification-service:8085
+          predicates:
+            - Path=/gateway/docs/notif/**
+          filters:
+            - StripPrefix=3
+        - id: doc-admin
+          uri: http://admin-service:8086
+          predicates:
+            - Path=/gateway/docs/admin/**
+          filters:
+            - StripPrefix=3
+
+finder:
+  jwt:
+    secret: ${FINDER_JWT_SECRET:dev-local-must-be-at-least-32-chars-for-hs256-abc}
+
+logging:
+  level:
+    org.springframework.cloud.gateway: INFO
+
+management:
+  endpoint:
+    health:
+      show-details: always

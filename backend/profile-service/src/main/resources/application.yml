@@ -1,0 +1,35 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: profile-service
+  data:
+    mongodb:
+      uri: mongodb://localhost:27017/finder
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+  jackson:
+    default-property-inclusion: non_null
+
+finder:
+  jwt:
+    secret: dev-local-must-be-at-least-32-chars-for-hs256-abc
+  profile:
+    user-registered-topic: user.registered
+    profile-updated-topic: profile.updated
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui

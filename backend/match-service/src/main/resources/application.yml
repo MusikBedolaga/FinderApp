@@ -1,0 +1,46 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: match-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/matchdb
+    username: finder
+    password: finder
+  jpa:
+    hibernate:
+      ddl-auto: update
+  kafka:
+    bootstrap-servers: localhost:9092
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  jackson:
+    default-property-inclusion: non_null
+
+finder:
+  jwt:
+    secret: dev-local-must-be-at-least-32-chars-for-hs256-abc
+  profile:
+    base-url: http://localhost:8082
+  match:
+    candidate-cache-ttl-seconds: 120
+    discover-oversample-factor: 4
+    discover-max-pool: 80
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui

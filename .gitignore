@@ -1,0 +1,46 @@
+# Build
+target/
+build/
+dist/
+*.class
+*.jar
+*.war
+*.iml
+.idea/
+.vscode/
+
+# Node
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.npm
+*.log
+npm-debug.log*
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+ml-service/.venv/
+ml-service/.venv312/
+
+# ML / local data
+ml-service/models/*.joblib
+!ml-service/models/.gitkeep
+dump.rdb
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.local
+*.local
+
+# Nested/local repos
+ToxicModel/

@@ -1,0 +1,22 @@
+spring:
+  data:
+    mongodb:
+      uri: mongodb://${MONGO_HOST:mongo}:27017/finder
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:kafka:29092}
+
+finder:
+  jwt:
+    secret: ${FINDER_JWT_SECRET:finderdockerjtmustbe32bytesatleastlong1234567}
+  profile:
+    user-registered-topic: ${FINDER_USER_REGISTERED_TOPIC:user.registered}
+    profile-updated-topic: ${FINDER_PROFILE_UPDATED_TOPIC:profile.updated}
+
+logging:
+  level:
+    com.finder: INFO
+
+management:
+  endpoint:
+    health:
+      show-details: always

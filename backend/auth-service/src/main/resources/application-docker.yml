@@ -1,0 +1,25 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:postgres}:5432/authdb
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: 6379
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:kafka:29092}
+
+finder:
+  auth:
+    expose-email-verification-token-in-response: ${EXPOSE_EMAIL_VERIF_TOKEN:-true}
+  jwt:
+    # Общий секрет (переопределяется FINDER_JWT_SECRET из docker-compose)
+    secret: ${FINDER_JWT_SECRET:finderdockerjtmustbe32bytesatleastlong1234567}
+
+logging:
+  level:
+    com.finder: INFO
+
+management:
+  endpoint:
+    health:
+      show-details: always

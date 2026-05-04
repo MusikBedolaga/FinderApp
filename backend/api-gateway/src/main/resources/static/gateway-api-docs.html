@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Finder API — агрегация OpenAPI (gateway)</title>
+    <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" crossorigin="anonymous" />
+  </head>
+  <body>
+    <div id="swagger-ui"></div>
+    <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js" crossorigin="anonymous"></script>
+    <script>
+      window.addEventListener("load", function () {
+        const base = window.location.origin;
+        window.ui = SwaggerUIBundle({
+          dom_id: "#swagger-ui",
+          urls: [
+            { name: "auth-service", url: base + "/gateway/docs/auth/v3/api-docs" },
+            { name: "profile-service", url: base + "/gateway/docs/profile/v3/api-docs" },
+            { name: "match-service", url: base + "/gateway/docs/match/v3/api-docs" },
+            { name: "chat-service", url: base + "/gateway/docs/chat/v3/api-docs" },
+            { name: "notification-service", url: base + "/gateway/docs/notif/v3/api-docs" },
+            { name: "admin-service", url: base + "/gateway/docs/admin/v3/api-docs" },
+          ],
+          queryConfigEnabled: true,
+        });
+      });
+    </script>
+  </body>
+</html>

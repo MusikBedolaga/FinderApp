@@ -1,0 +1,26 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:postgres}:5432/matchdb
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:kafka:29092}
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+
+finder:
+  jwt:
+    secret: ${FINDER_JWT_SECRET:finderdockerjtmustbe32bytesatleastlong1234567}
+  profile:
+    base-url: ${PROFILE_SERVICE_BASE:http://profile-service:8082}
+  match:
+    candidate-cache-ttl-seconds: ${MATCH_CACHE_TTL:120}
+
+logging:
+  level:
+    com.finder: INFO
+
+management:
+  endpoint:
+    health:
+      show-details: always

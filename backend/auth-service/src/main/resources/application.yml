@@ -1,0 +1,55 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: auth-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/authdb
+    username: finder
+    password: finder
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      database: 0
+  jackson:
+    default-property-inclusion: non_null
+  kafka:
+    bootstrap-servers: localhost:9092
+
+finder:
+  jwt:
+    secret: dev-local-must-be-at-least-32-chars-for-hs256-abc
+    access-token-minutes: 15
+    refresh-token-days: 7
+  auth:
+    # MVP: в ответе /register отдавать emailVerificationToken (без письма)
+    expose-email-verification-token-in-response: true
+    user-registered-topic: user.registered
+  bootstrap:
+    admin:
+      email: admin@finder.local
+      password: Admin123!
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui
