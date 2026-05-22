@@ -5,9 +5,9 @@ COPY backend/finder-common backend/finder-common
 COPY backend/api-gateway backend/api-gateway
 RUN mvn -q -pl backend/api-gateway -am package -DskipTests
 
-FROM eclipse-temurin:17-jre-alpine
+FROM eclipse-temurin:17-jre
 USER root
-RUN apk add --no-cache curl
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /w/backend/api-gateway/target/*.jar app.jar
 EXPOSE 8080

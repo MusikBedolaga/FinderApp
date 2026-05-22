@@ -10,5 +10,7 @@ public interface ProfileRepository extends MongoRepository<ProfileDocument, Stri
 
     Optional<ProfileDocument> findByUserId(String userId);
 
+    List<ProfileDocument> findAllByUserId(String userId);
+
     long countByUserIdNotIn(List<String> userIds);
 }

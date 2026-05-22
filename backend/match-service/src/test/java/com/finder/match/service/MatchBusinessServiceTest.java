@@ -16,6 +16,7 @@ import com.finder.common.exception.DomainException;
 import com.finder.match.client.ProfileClient;
 import com.finder.match.client.ProfileMeClientDto;
 import com.finder.match.config.MatchAppProperties;
+import com.finder.match.domain.MatchEntity;
 import com.finder.match.domain.SwipeType;
 import com.finder.match.dto.SwipeRequest;
 import com.finder.match.kafka.MatchEventProducer;
@@ -23,6 +24,7 @@ import com.finder.match.repo.MatchEntityRepository;
 import com.finder.match.repo.SwipeRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -66,6 +68,27 @@ class MatchBusinessServiceTest {
                 .isInstanceOf(DomainException.class)
                 .hasFieldOrPropertyWithValue("code", "SWIPE_EXISTS");
         verify(eventProducer, never()).swipeCreated(any());
+    }
+
+    @Test
+    void swipe_createsMatchOnMutualLike() {
+        var service = newService();
+        var uid = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
+        var to = UUID.fromString("6ba7b810-9dad-11d1-80b4-00c04fd430c8");
+        var req = new SwipeRequest();
+        req.setTargetUserId(to);
+        req.setType(SwipeType.LIKE);
+        when(swipeRepository.existsByFromUserIdAndToUserId(uid, to)).thenReturn(false);
+        when(swipeRepository.existsByFromUserIdAndToUserIdAndType(to, uid, SwipeType.LIKE)).thenReturn(true);
+        when(matchEntityRepository.findByUserAAndUserB(any(), any())).thenReturn(Optional.empty());
+        when(matchEntityRepository.save(any(MatchEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.swipe(uid, req);
+
+        var matchCaptor = ArgumentCaptor.forClass(MatchEntity.class);
+        verify(matchEntityRepository).save(matchCaptor.capture());
+        verify(eventProducer).matchCreated(matchCaptor.getValue());
+        verify(candidateCache).evict(uid);
     }
 
     @Test

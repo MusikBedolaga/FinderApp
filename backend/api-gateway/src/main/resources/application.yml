@@ -10,27 +10,11 @@ spring:
       port: 6379
   cloud:
     gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials RETAIN_FIRST
       httpclient:
         connect-timeout: 5000
         response-timeout: 60s
-      globalcors:
-        cors-configurations:
-          "[/**]":
-            allowed-origins:
-              - "http://localhost:3000"
-              - "http://127.0.0.1:3000"
-              - "http://localhost:5173"
-              - "http://127.0.0.1:5173"
-            allowed-methods:
-              - GET
-              - POST
-              - PUT
-              - PATCH
-              - DELETE
-              - OPTIONS
-            allowed-headers: "*"
-            allow-credentials: true
-            max-age: 3600
       routes:
         - id: auth
           uri: http://localhost:8081
@@ -48,6 +32,9 @@ spring:
           uri: http://localhost:8084
           predicates:
             - Path=/api/chats/**
+          filters:
+            - RemoveResponseHeader=Access-Control-Allow-Origin
+            - RemoveResponseHeader=Access-Control-Allow-Credentials
         - id: notif
           uri: http://localhost:8085
           predicates:

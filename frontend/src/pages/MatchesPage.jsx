@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { http, unwrap } from "../api/client";
@@ -23,22 +23,27 @@ export default function MatchesPage() {
   const [chats, setChats] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const loadChats = useCallback(async () => {
+    const c = await unwrap(http.get("/api/chats"));
+    setChats(c || []);
+    return c || [];
+  }, []);
+
   useEffect(() => {
     (async () => {
       try {
-        const [m, c] = await Promise.all([
-          unwrap(http.get("/api/matches")),
-          unwrap(http.get("/api/chats")),
-        ]);
+        const m = await unwrap(http.get("/api/matches"));
         setMatches(m || []);
-        setChats(c || []);
       } catch (e) {
         toast.error(e.message);
       } finally {
         setLoading(false);
       }
+      loadChats().catch(() => {
+        toast.error("Матчи загружены, но чаты пока недоступны.");
+      });
     })();
-  }, []);
+  }, [loadChats]);
 
   const chatByOther = useMemo(() => {
     const map = new Map();
@@ -49,6 +54,41 @@ export default function MatchesPage() {
     });
     return map;
   }, [chats]);
+
+  const chatByMatch = useMemo(() => {
+    const map = new Map();
+    (chats || []).forEach((x) => {
+      if (x.matchId) {
+        map.set(String(x.matchId), x);
+      }
+    });
+    return map;
+  }, [chats]);
+
+  useEffect(() => {
+    if (!matches.length) return undefined;
+    const hasMissingChats = matches.some((m) => {
+      const byOther = m.otherUserId != null && chatByOther.has(String(m.otherUserId));
+      const byMatch = m.matchId != null && chatByMatch.has(String(m.matchId));
+      return !byOther && !byMatch;
+    });
+    if (!hasMissingChats) return undefined;
+
+    let attempts = 0;
+    const timer = window.setInterval(async () => {
+      attempts += 1;
+      try {
+        await loadChats();
+      } catch {
+        // keep the visible match list stable; the next interval can recover
+      }
+      if (attempts >= 6) {
+        window.clearInterval(timer);
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [chatByMatch, chatByOther, loadChats, matches]);
 
   if (loading) {
     return (
@@ -82,7 +122,9 @@ export default function MatchesPage() {
       </header>
       <div className="match-grid">
         {matches.map((m) => {
-          const ch = m.otherUserId != null ? chatByOther.get(String(m.otherUserId)) : null;
+          const ch =
+            (m.matchId != null ? chatByMatch.get(String(m.matchId)) : null) ||
+            (m.otherUserId != null ? chatByOther.get(String(m.otherUserId)) : null);
           return (
             <div key={m.matchId} className="card-elevated match-card">
               <div className="match-card__avatar" aria-hidden>

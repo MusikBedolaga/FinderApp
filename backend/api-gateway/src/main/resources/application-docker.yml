@@ -6,57 +6,43 @@ spring:
   cloud:
     gateway:
       default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials RETAIN_FIRST
         - name: RequestRateLimiter
           args:
             redis-rate-limiter:
               replenishRate: ${GATEWAY_RATE_REPLENISH:30}
               burstCapacity: ${GATEWAY_RATE_BURST:60}
             key-resolver: "#{@userKeyResolver}"
-      globalcors:
-        cors-configurations:
-          "[/**]":
-            allowed-origins:
-              - "http://localhost:3000"
-              - "http://127.0.0.1:3000"
-              - "http://localhost:5173"
-              - "http://127.0.0.1:5173"
-            allowed-methods:
-              - GET
-              - POST
-              - PUT
-              - PATCH
-              - DELETE
-              - OPTIONS
-            allowed-headers: "*"
-            allow-credentials: true
-            max-age: 3600
       routes:
         - id: auth
-          uri: http://auth-service:8081
+          uri: ${AUTH_SERVICE_BASE:http://auth-service:8081}
           predicates:
             - Path=/api/auth/**
         - id: profile
-          uri: http://profile-service:8082
+          uri: ${PROFILE_SERVICE_BASE:http://profile-service:8082}
           predicates:
             - Path=/api/profiles/**
         - id: match
-          uri: http://match-service:8083
+          uri: ${MATCH_SERVICE_BASE:http://match-service:8083}
           predicates:
             - Path=/api/matches/**
         - id: chat
-          uri: http://chat-service:8084
+          uri: ${CHAT_SERVICE_BASE:http://chat-service:8084}
           predicates:
             - Path=/api/chats/**
+          filters:
+            - RemoveResponseHeader=Access-Control-Allow-Origin
+            - RemoveResponseHeader=Access-Control-Allow-Credentials
         - id: notif
-          uri: http://notification-service:8085
+          uri: ${NOTIFICATION_SERVICE_BASE:http://notification-service:8085}
           predicates:
             - Path=/api/notifications/**
         - id: admin
-          uri: http://admin-service:8086
+          uri: ${ADMIN_SERVICE_BASE:http://admin-service:8086}
           predicates:
             - Path=/api/admin/**
         - id: chat-ws
-          uri: ws://chat-service:8084
+          uri: ${CHAT_WS_BASE:ws://chat-service:8084}
           predicates:
             - Path=/ws/**
         - id: doc-auth

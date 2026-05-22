@@ -1,6 +1,6 @@
 spring:
   datasource:
-    url: jdbc:postgresql://${DB_HOST:postgres}:5432/notifdb
+    url: jdbc:postgresql://${DB_HOST:postgres}:${DB_PORT:5432}/notifdb
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:kafka:29092}
 

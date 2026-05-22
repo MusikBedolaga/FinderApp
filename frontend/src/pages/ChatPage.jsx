@@ -16,6 +16,16 @@ export default function ChatPage() {
   const bottom = useRef(null);
   const meId = user?.id != null ? String(user.id) : null;
 
+  const appendMessage = (message) => {
+    if (!message?.id) return;
+    setMessages((current) => {
+      if (current.some((item) => item.id === message.id)) {
+        return current;
+      }
+      return [...current, message];
+    });
+  };
+
   const load = async () => {
     try {
       const m = await unwrap(http.get(`/api/chats/${id}/messages`));
@@ -41,7 +51,10 @@ export default function ChatPage() {
       try {
         const p = JSON.parse(ev.data);
         if (p.type === "NEW_MESSAGE" && p.payload) {
-          setMessages((m) => [...m, p.payload]);
+          appendMessage(p.payload);
+        }
+        if (p.type === "MESSAGE_BLOCKED") {
+          toast.error("Сообщение заблокировано модерацией.");
         }
       } catch {
         // ignore
@@ -61,7 +74,7 @@ export default function ChatPage() {
     try {
       const m = await unwrap(http.post(`/api/chats/${id}/messages`, { text }));
       setText("");
-      setMessages((s) => [...s, m]);
+      appendMessage(m);
     } catch (x) {
       if (x.code === "MESSAGE_BLOCKED") {
         toast.error("Сообщение не отправлено: высокая вероятность токсичности. Переформулируйте.", {

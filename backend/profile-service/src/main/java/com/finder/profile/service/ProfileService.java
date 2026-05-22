@@ -25,6 +25,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.aggregation.Aggregation;
 import org.springframework.data.mongodb.core.aggregation.AggregationResults;
 import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -51,7 +52,7 @@ public class ProfileService {
         if (userId == null) {
             return;
         }
-        var opt = profileRepository.findByUserId(userId);
+        var opt = findOneByUserId(userId);
         if (opt.isEmpty()) {
             var doc = fromRegistrationEvent(payload);
             var saved = profileRepository.save(doc);
@@ -132,7 +133,7 @@ public class ProfileService {
 
     @Transactional(readOnly = true)
     public ProfileResponse getByUserId(UUID targetUserId) {
-        var opt = profileRepository.findByUserId(targetUserId.toString());
+        var opt = findOneByUserId(targetUserId.toString());
         if (opt.isEmpty()) {
             throw new DomainException("PROFILE_NOT_FOUND", "Профиль не найден");
         }
@@ -219,9 +220,71 @@ public class ProfileService {
     }
 
     private ProfileDocument loadOrCreate(UUID userId) {
-        return profileRepository
-                .findByUserId(userId.toString())
+        return findOneByUserId(userId.toString())
                 .orElseGet(() -> profileRepository.save(ProfileDocument.emptyForUser(userId)));
+    }
+
+    private java.util.Optional<ProfileDocument> findOneByUserId(String userId) {
+        try {
+            return profileRepository.findByUserId(userId);
+        } catch (IncorrectResultSizeDataAccessException ignored) {
+            return dedupeByUserId(userId);
+        }
+    }
+
+    private java.util.Optional<ProfileDocument> dedupeByUserId(String userId) {
+        var docs = profileRepository.findAllByUserId(userId);
+        if (docs.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        if (docs.size() == 1) {
+            return java.util.Optional.of(docs.get(0));
+        }
+        var best = docs.stream()
+                .max(java.util.Comparator
+                        .comparingInt(ProfileService::profileCompletenessScore)
+                        .thenComparing(
+                                ProfileDocument::getUpdatedAt,
+                                java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())
+                        )
+                        .thenComparing(
+                                ProfileDocument::getCreatedAt,
+                                java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())
+                        ))
+                .orElse(docs.get(0));
+        docs.stream()
+                .filter(doc -> !java.util.Objects.equals(doc.getId(), best.getId()))
+                .forEach(profileRepository::delete);
+        return java.util.Optional.of(best);
+    }
+
+    private static int profileCompletenessScore(ProfileDocument doc) {
+        int score = 0;
+        if (notBlank(doc.getFirstName())) {
+            score += 4;
+        }
+        if (notBlank(doc.getLastName())) {
+            score += 4;
+        }
+        if (doc.getAge() != null && doc.getAge() > 18) {
+            score += 2;
+        }
+        if (doc.getGender() != null && doc.getGender() != ProfileGender.PREFER_NOT_TO_SAY) {
+            score += 2;
+        }
+        if (notBlank(doc.getBio())) {
+            score += 1;
+        }
+        if (notBlank(doc.getCity())) {
+            score += 1;
+        }
+        if (doc.getInterests() != null && !doc.getInterests().isEmpty()) {
+            score += 1;
+        }
+        if (doc.getPhotos() != null && !doc.getPhotos().isEmpty()) {
+            score += 1;
+        }
+        return score;
     }
 
     private static void touch(ProfileDocument doc) {

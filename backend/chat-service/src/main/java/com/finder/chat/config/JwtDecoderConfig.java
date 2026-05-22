@@ -20,6 +20,6 @@ public class JwtDecoderConfig {
             throw new IllegalStateException("finder.jwt.secret must be at least 32 bytes");
         }
         SecretKey key = new SecretKeySpec(keyBytes, "HmacSHA256");
-        return NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS384).build();
+        return NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
     }
 }

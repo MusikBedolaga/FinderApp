@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { http, unwrap } from "../api/client";
@@ -19,18 +19,31 @@ export default function ChatsPage() {
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const l = await unwrap(http.get("/api/chats"));
-        setList(l || []);
-      } catch (e) {
+  const load = useCallback(async ({ silent = false } = {}) => {
+    try {
+      const l = await unwrap(http.get("/api/chats"));
+      setList(l || []);
+    } catch (e) {
+      if (!silent) {
         toast.error(e.message);
-      } finally {
-        setLoading(false);
       }
-    })();
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    load();
+    const timer = window.setInterval(() => load({ silent: true }), 3000);
+    const onFocus = () => load({ silent: true });
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [load]);
 
   if (loading) {
     return (
